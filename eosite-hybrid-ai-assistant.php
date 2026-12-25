@@ -96,6 +96,9 @@ function eosite_haia_maybe_upgrade(): void {
 	if ( version_compare( $db_ver, EOSITE_HAIA_VERSION, '>=' ) ) {
 		return;
 	}
+	if ( ! isset( $GLOBALS['wp_rewrite'] ) || ! is_object( $GLOBALS['wp_rewrite'] ) ) {
+		return;
+	}
 	if ( false !== get_transient( 'eosite_haia_upgrade_lock' ) ) {
 		return;
 	}
@@ -153,7 +156,7 @@ function eosite_haia_maybe_upgrade(): void {
 	update_option( 'eosite_haia_db_version', EOSITE_HAIA_VERSION, false );
 	delete_transient( 'eosite_haia_upgrade_lock' );
 }
-add_action( 'plugins_loaded', 'eosite_haia_maybe_upgrade', 20 );
+add_action( 'init', 'eosite_haia_maybe_upgrade', 30 );
 
 /**
  * Supplement robots.txt with modern Anthropic AI search crawlers (Claude-SearchBot, Claude-User).
