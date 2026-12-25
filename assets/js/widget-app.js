@@ -495,6 +495,36 @@
           font: 700 0.82rem/1 var(--haia-font); cursor: pointer;
         }
         .haia-send:disabled { opacity: 0.55; cursor: not-allowed; }
+        .haia-attach-btn {
+          min-width: 38px; min-height: 40px; padding: 0;
+          display: inline-flex; align-items: center; justify-content: center;
+          border-radius: var(--radius-md, 12px);
+          border: 1px solid var(--haia-border); background: var(--haia-bg);
+          color: var(--haia-muted); font: 600 0.9rem/1 var(--haia-font); cursor: pointer;
+          flex-shrink: 0;
+        }
+        .haia-attach-btn:hover { color: var(--haia-text); border-color: var(--haia-focus); }
+        .haia-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+        .haia-preview {
+          display: flex; align-items: center; gap: 0.5rem;
+          padding: 0.45rem 0.85rem; border-top: 1px solid var(--haia-border);
+          background: var(--haia-card); font: 500 0.72rem/1.2 var(--haia-mono); color: var(--haia-muted);
+        }
+        .haia-preview[hidden] { display: none; }
+        .haia-preview img {
+          width: 40px; height: 40px; object-fit: cover; border-radius: 6px;
+          border: 1px solid var(--haia-border); flex-shrink: 0;
+        }
+        .haia-preview-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .haia-preview-rm {
+          border: 1px solid var(--haia-border); background: transparent; color: var(--haia-muted);
+          border-radius: 6px; padding: 0.18rem 0.45rem; cursor: pointer; font: 600 0.7rem/1 var(--haia-font);
+        }
+        .haia-preview-rm:hover { color: var(--haia-text); border-color: var(--haia-focus); }
+        .haia-msg-img {
+          display: block; max-width: 220px; max-height: 150px; object-fit: cover;
+          border-radius: 8px; margin-bottom: 0.35rem; border: 1px solid var(--haia-border);
+        }
       `;
 
       const panel = document.createElement('section');
@@ -538,6 +568,19 @@
       body.className = 'haia-body';
       body.setAttribute('aria-live', 'polite');
 
+      const previewBar = document.createElement('div');
+      previewBar.className = 'haia-preview';
+      previewBar.hidden = true;
+      const previewThumb = document.createElement('img');
+      previewThumb.alt = 'Attached screenshot preview';
+      const previewName = document.createElement('span');
+      previewName.className = 'haia-preview-name';
+      const previewRm = document.createElement('button');
+      previewRm.type = 'button';
+      previewRm.className = 'haia-preview-rm';
+      previewRm.textContent = 'Remove';
+      previewBar.append(previewThumb, previewName, previewRm);
+
       const form = document.createElement('form');
       form.className = 'haia-foot';
       const hp = document.createElement('input');
@@ -545,11 +588,23 @@
       hp.tabIndex = -1;
       hp.autocomplete = 'off';
       hp.className = 'haia-hp';
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/jpeg,image/png,image/webp';
+      fileInput.className = 'haia-file-input';
+      const attachBtn = document.createElement('button');
+      attachBtn.type = 'button';
+      attachBtn.className = 'haia-attach-btn';
+      attachBtn.title = 'Attach error or DevTools screenshot (or Ctrl+V paste)';
+      attachBtn.setAttribute('aria-label', 'Attach screenshot image');
+      attachBtn.textContent = '📎';
+      attachBtn.addEventListener('click', () => fileInput.click());
+
       const input = document.createElement('textarea');
       input.rows = 1;
       input.className = 'haia-input';
       input.maxLength = 3000;
-      input.placeholder = `Ask ${cfg.botName || 'EO-Pilot'}...`;
+      input.placeholder = `Ask ${cfg.botName || 'EO-Pilot'} or paste a screenshot...`;
       const autoResizeInput = () => {
         input.style.height = 'auto';
         input.style.height = `${Math.min(118, Math.max(40, input.scrollHeight))}px`;
@@ -565,16 +620,95 @@
       sendBtn.type = 'submit';
       sendBtn.className = 'haia-send';
       sendBtn.textContent = 'Ask';
-      form.append(hp, input, sendBtn);
+      form.append(hp, fileInput, attachBtn, input, sendBtn);
 
-      panel.append(head, body, form);
+      panel.append(head, body, previewBar, form);
       shadow.append(panelStyle, panel);
 
       const INDEX_KEY = `eosite_haia_idx_${cfg.indexEtag || '1'}`;
       const CHAT_KEY = 'eosite_haia_chat_v1';
+      const MAX_IMG_EDGE = 1200;
+      const MAX_IMG_BYTES = 750000;
+      const REQUEST_TIMEOUT_MS = 25000;
       let indexCache = null;
       let history = [];
       let busy = false;
+      let stagedImage = null;
+
+      const clearStagedImage = () => {
+        stagedImage = null;
+        fileInput.value = '';
+        previewBar.hidden = true;
+        previewThumb.removeAttribute('src');
+        previewName.textContent = '';
+      };
+      previewRm.addEventListener('click', clearStagedImage);
+
+      const compressAndStageImage = (file) => {
+        if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type || '')) {
+          appendMessage({ role: 'assistant', text: 'Please attach a JPEG, PNG, or WebP screenshot.', tierTag: 'Image Validation' }, true);
+          return;
+        }
+        if (file.size > 15 * 1024 * 1024) {
+          appendMessage({ role: 'assistant', text: 'Screenshot is too large (>15 MB). Please choose a smaller image.', tierTag: 'Image Validation' }, true);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const w = img.naturalWidth || img.width;
+            const h = img.naturalHeight || img.height;
+            if (!w || !h) return;
+            const scale = Math.min(1, MAX_IMG_EDGE / Math.max(w, h));
+            const tw = Math.max(1, Math.round(w * scale));
+            const th = Math.max(1, Math.round(h * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = tw;
+            canvas.height = th;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.drawImage(img, 0, 0, tw, th);
+            let chosen = null;
+            for (const q of [0.82, 0.65, 0.5]) {
+              const dataUrl = canvas.toDataURL('image/jpeg', q);
+              const comma = dataUrl.indexOf(',');
+              const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+              if (Math.floor(b64.length * 0.75) <= MAX_IMG_BYTES) {
+                chosen = { mimeType: 'image/jpeg', data: b64, dataUrl, name: file.name || 'screenshot.jpg', w: tw, h: th };
+                break;
+              }
+            }
+            if (!chosen) {
+              appendMessage({ role: 'assistant', text: 'Screenshot remained too large after compression. Try cropping to the error message.', tierTag: 'Image Validation' }, true);
+              return;
+            }
+            stagedImage = chosen;
+            previewThumb.src = chosen.dataUrl;
+            previewName.textContent = `${chosen.name} (${chosen.w}x${chosen.h})`;
+            previewBar.hidden = false;
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      };
+
+      fileInput.addEventListener('change', () => {
+        if (fileInput.files && fileInput.files[0]) compressAndStageImage(fileInput.files[0]);
+      });
+      input.addEventListener('paste', (e) => {
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (const it of items) {
+          if (it.kind === 'file' && /^image\/(jpeg|png|webp)$/i.test(it.type)) {
+            const f = it.getAsFile();
+            if (f) {
+              compressAndStageImage(f);
+              break;
+            }
+          }
+        }
+      });
 
       const loadIndex = async () => {
         if (indexCache) return indexCache;
@@ -606,7 +740,16 @@
         const bubble = document.createElement('div');
         bubble.className = 'haia-bubble';
         if (entry.role === 'user') {
-          bubble.textContent = entry.text;
+          if (entry.imageDataUrl) {
+            const imgEl = document.createElement('img');
+            imgEl.className = 'haia-msg-img';
+            imgEl.src = entry.imageDataUrl;
+            imgEl.alt = 'Attached screenshot';
+            bubble.appendChild(imgEl);
+          }
+          const txtEl = document.createElement('div');
+          txtEl.textContent = entry.text;
+          bubble.appendChild(txtEl);
         } else {
           renderSafeRichText(bubble, entry.text, cfg.siteOrigin);
         }
@@ -733,15 +876,48 @@
         }
       };
 
+      const fetchChatWithRetry = async (payload) => {
+        const doFetch = async () => {
+          const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          const tId = ctrl ? setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS) : 0;
+          try {
+            return await fetch(`${cfg.restUrl}/chat`, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal: ctrl ? ctrl.signal : undefined
+            });
+          } finally {
+            if (tId) clearTimeout(tId);
+          }
+        };
+
+        let res;
+        try {
+          res = await doFetch();
+          if (!res.ok && [500, 502, 503, 504].includes(res.status)) {
+            await new Promise((r) => setTimeout(r, 600));
+            res = await doFetch();
+          }
+          return res;
+        } catch (err) {
+          await new Promise((r) => setTimeout(r, 600));
+          return await doFetch();
+        }
+      };
+
       const runQuery = async (rawQuery, forcedMode, skipUserEcho) => {
-        const q = String(rawQuery || '').trim();
+        const img = stagedImage;
+        const q = String(rawQuery || '').trim() || (img ? 'Analyze this WordPress or DevTools screenshot and list the root cause and fix steps.' : '');
         if (q.length < 2 || busy) return;
 
         if (!skipUserEcho) {
-          appendMessage({ role: 'user', text: q }, false);
+          appendMessage({ role: 'user', text: q, imageDataUrl: img ? img.dataUrl : '' }, false);
         }
         input.value = '';
         autoResizeInput();
+        clearStagedImage();
         busy = true;
         sendBtn.disabled = true;
 
@@ -749,7 +925,7 @@
           const idx = await loadIndex();
           const local = idx ? searchLocalIndex(idx, q) : { topScore: 0, shouldEscalate: true, cards: [] };
 
-          if (forcedMode !== 'rag' && idx && !local.shouldEscalate && local.cards.length) {
+          if (!img && forcedMode !== 'rag' && idx && !local.shouldEscalate && local.cards.length) {
             const top = local.cards[0];
             appendMessage({
               role: 'assistant',
@@ -765,23 +941,23 @@
 
           const loadingNode = appendMessage({
             role: 'assistant',
-            text: 'Thinking...',
+            text: img ? 'Analyzing screenshot...' : 'Thinking...',
             cards: [],
             isAi: true
           }, true);
 
-          const res = await fetch(`${cfg.restUrl}/chat`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              query: q,
-              mode: forcedMode || 'auto',
-              token: cfg.publicToken || '',
-              hp: hp.value || '',
-              history: history.slice(-4).map((h) => ({ role: h.role, content: h.text }))
-            })
-          });
+          const payload = {
+            query: q,
+            mode: img ? 'rag' : (forcedMode || 'auto'),
+            token: cfg.publicToken || '',
+            hp: hp.value || '',
+            history: history.slice(-4).map((h) => ({ role: h.role, content: h.text }))
+          };
+          if (img) {
+            payload.image = { mimeType: img.mimeType, data: img.data };
+          }
+
+          const res = await fetchChatWithRetry(payload);
 
           loadingNode.remove();
           if (!res.ok && res.status >= 500) {
@@ -807,7 +983,7 @@
           }, false);
         } catch {
           const staleLoader = body.querySelector('.haia-msg.bot:last-child');
-          if (staleLoader && staleLoader.textContent === 'Thinking...') staleLoader.remove();
+          if (staleLoader && (staleLoader.textContent === 'Thinking...' || staleLoader.textContent === 'Analyzing screenshot...')) staleLoader.remove();
           appendMessage({
             role: 'assistant',
             text: 'Unable to reach the AI synthesis endpoint right now. You can retry or try a keyword query for instant local results.',

@@ -36,8 +36,9 @@ class Eosite_Haia_Rest {
 				'callback'            => array( __CLASS__, 'handle_chat' ),
 				'args'                => array(
 					'query'   => array(
-						'required'          => true,
+						'required'          => false,
 						'type'              => 'string',
+						'default'           => '',
 						'sanitize_callback' => 'eosite_haia_sanitize_query_text',
 					),
 					'mode'    => array(
@@ -62,6 +63,11 @@ class Eosite_Haia_Rest {
 						'required' => false,
 						'type'     => 'array',
 						'default'  => array(),
+					),
+					'image'   => array(
+						'required' => false,
+						'type'     => 'object',
+						'default'  => null,
 					),
 				),
 			)
@@ -172,9 +178,16 @@ class Eosite_Haia_Rest {
 			);
 		}
 
-		$safety = Eosite_Haia_Security::inspect_prompt_safety( (string) $req->get_param( 'query' ) );
+		$raw_image = $req->get_param( 'image' );
+		$has_image = is_array( $raw_image ) && ! empty( $raw_image['data'] );
+		$raw_query = (string) $req->get_param( 'query' );
+		if ( $has_image && mb_strlen( trim( $raw_query ) ) < 2 ) {
+			$raw_query = 'Analyze this WordPress or browser DevTools screenshot and list the root cause and fix steps.';
+		}
+
+		$safety = Eosite_Haia_Security::inspect_prompt_safety( $raw_query );
 		if ( empty( $safety['safe'] ) ) {
-			$code = ( 'query_too_short' === $safety['reason'] ) ? 400 : 400;
+			$code = 400;
 			return new WP_REST_Response(
 				array(
 					'status'  => 'blocked',
@@ -194,6 +207,46 @@ class Eosite_Haia_Rest {
 		}
 
 		$tier1 = Eosite_Haia_Retriever::classify_and_retrieve( $query, 4 );
+
+		// Screenshot / error-log vision route (bypasses Tier 1 keyword short-circuit).
+		if ( $has_image ) {
+			$ip_hash = Eosite_Haia_Security::get_hashed_client_ip( $req );
+			$rl      = Eosite_Haia_Security::check_rate_limits( $ip_hash, true );
+			if ( empty( $rl['allowed'] ) ) {
+				return new WP_REST_Response(
+					array(
+						'status'       => 'tier1_fallback',
+						'provider'     => 'local_index',
+						'model'        => 'bm25-lite',
+						'rate_limited' => true,
+						'retry_after'  => (int) ( $rl['retry_after'] ?? 60 ),
+						'reason'       => (string) ( $rl['reason'] ?? 'rate_limited' ),
+						'answer'       => (string) ( $tier1['direct_answer'] ?? 'Rate limit reached. Please wait a moment and retry.' ),
+						'cards'        => (array) ( $tier1['cards'] ?? array() ),
+						'top_score'    => (float) ( $tier1['top_score'] ?? 0.0 ),
+					),
+					200
+				);
+			}
+			$visionChunks = self::merge_rag_chunks(
+				(array) ( $tier1['playbook_chunks'] ?? array() ),
+				(array) ( $tier1['chunks'] ?? array() )
+			);
+			$vision = Eosite_Haia_Proxy::analyze_image( $query, $raw_image, $visionChunks );
+			return new WP_REST_Response(
+				array(
+					'status'    => (string) ( $vision['status'] ?? 'tier1_fallback' ),
+					'provider'  => (string) ( $vision['provider'] ?? 'local_index' ),
+					'model'     => (string) ( $vision['model'] ?? 'none' ),
+					'answer'    => (string) ( $vision['answer'] ?? '' ),
+					'cards'     => (array) ( $tier1['cards'] ?? array() ),
+					'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
+					'reason'    => (string) ( $vision['reason'] ?? '' ),
+					'cached'    => false,
+				),
+				200
+			);
+		}
 
 		// Tier 1 short-circuit: zero AI latency & zero cost.
 		if ( 'tier1' === $mode || ( 'auto' === $mode && empty( $tier1['should_escalate'] ) ) ) {
