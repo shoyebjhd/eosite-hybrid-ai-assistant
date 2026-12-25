@@ -1,0 +1,389 @@
+<?php
+declare(strict_types=1);
+/**
+ * WordPress REST API routes for EOSITE Core Hybrid AI Assistant.
+ *
+ * @package EositeHybridAiAssistant
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class Eosite_Haia_Rest {
+
+	public static function init(): void {
+		add_action( 'rest_api_init', array( __CLASS__, 'register_routes' ) );
+	}
+
+	public static function register_routes(): void {
+		register_rest_route(
+			'eosite-ai/v1',
+			'/index',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'handle_get_index' ),
+			)
+		);
+
+		register_rest_route(
+			'eosite-ai/v1',
+			'/chat',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'handle_chat' ),
+				'args'                => array(
+					'query'   => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'eosite_haia_sanitize_query_text',
+					),
+					'mode'    => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => 'auto',
+						'sanitize_callback' => 'sanitize_key',
+					),
+					'token'   => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'hp'      => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'history' => array(
+						'required' => false,
+						'type'     => 'array',
+						'default'  => array(),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			'eosite-ai/v1',
+			'/admin/rebuild',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => array( __CLASS__, 'can_manage' ),
+				'callback'            => array( __CLASS__, 'handle_admin_rebuild' ),
+			)
+		);
+
+		register_rest_route(
+			'eosite-ai/v1',
+			'/admin/purge',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => array( __CLASS__, 'can_manage' ),
+				'callback'            => array( __CLASS__, 'handle_admin_purge' ),
+			)
+		);
+
+		register_rest_route(
+			'eosite-ai/v1',
+			'/admin/test',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => array( __CLASS__, 'can_manage' ),
+				'callback'            => array( __CLASS__, 'handle_admin_test' ),
+				'args'                => array(
+					'query' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'eosite_haia_sanitize_query_text',
+					),
+					'mode'  => array(
+						'required'          => false,
+						'type'              => 'string',
+						'default'           => 'auto',
+						'sanitize_callback' => 'sanitize_key',
+					),
+				),
+			)
+		);
+	}
+
+	public static function can_manage(): bool {
+		return current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * Serve compact knowledge index with ETag and LiteSpeed cache headers.
+	 */
+	public static function handle_get_index( WP_REST_Request $req ): WP_REST_Response {
+		$index = Eosite_Haia_Indexer::get_index();
+		$etag  = '"' . (string) ( $index['etag'] ?? 'v1' ) . '"';
+
+		$if_none_match = sanitize_text_field( (string) $req->get_header( 'if-none-match' ) );
+		if ( '' !== $if_none_match && $if_none_match === $etag ) {
+			$res = new WP_REST_Response( null, 304 );
+			$res->header( 'ETag', $etag );
+			return $res;
+		}
+
+		$res = new WP_REST_Response( $index, 200 );
+		$res->header( 'ETag', $etag );
+		$res->header( 'Cache-Control', 'public, max-age=3600' );
+		$res->header( 'X-LiteSpeed-Tag', 'eosite_haia_index' );
+		return $res;
+	}
+
+	/**
+	 * Handle public visitor chat queries across Tier 1 retrieval and Tier 2 RAG fallback.
+	 */
+	public static function handle_chat( WP_REST_Request $req ): WP_REST_Response {
+		$hp = trim( (string) $req->get_param( 'hp' ) );
+		if ( '' !== $hp ) {
+			return new WP_REST_Response(
+				array(
+					'status'  => 'rejected',
+					'message' => __( 'Invalid submission.', 'eosite-hybrid-ai-assistant' ),
+				),
+				400
+			);
+		}
+
+		if ( ! Eosite_Haia_Security::verify_origin( $req ) ) {
+			return new WP_REST_Response(
+				array(
+					'status'  => 'forbidden',
+					'message' => __( 'Cross-origin request rejected.', 'eosite-hybrid-ai-assistant' ),
+				),
+				403
+			);
+		}
+
+		$token = (string) $req->get_param( 'token' );
+		if ( ! Eosite_Haia_Security::verify_public_token( $token ) && ! current_user_can( 'manage_options' ) ) {
+			return new WP_REST_Response(
+				array(
+					'status'  => 'forbidden',
+					'message' => __( 'Invalid or expired assistant session token.', 'eosite-hybrid-ai-assistant' ),
+				),
+				403
+			);
+		}
+
+		$safety = Eosite_Haia_Security::inspect_prompt_safety( (string) $req->get_param( 'query' ) );
+		if ( empty( $safety['safe'] ) ) {
+			$code = ( 'query_too_short' === $safety['reason'] ) ? 400 : 400;
+			return new WP_REST_Response(
+				array(
+					'status'  => 'blocked',
+					'reason'  => $safety['reason'],
+					'message' => 'query_too_short' === $safety['reason']
+						? __( 'Please enter at least 2 characters.', 'eosite-hybrid-ai-assistant' )
+						: __( 'EOSITE Core only answers questions about EOSITE Digital tools, plugins, and engineering guides.', 'eosite-hybrid-ai-assistant' ),
+				),
+				$code
+			);
+		}
+
+		$query = (string) $safety['query'];
+		$mode  = (string) $req->get_param( 'mode' );
+		if ( ! in_array( $mode, array( 'auto', 'tier1', 'rag' ), true ) ) {
+			$mode = 'auto';
+		}
+
+		$tier1 = Eosite_Haia_Retriever::classify_and_retrieve( $query, 4 );
+
+		// Tier 1 short-circuit: zero AI latency & zero cost.
+		if ( 'tier1' === $mode || ( 'auto' === $mode && empty( $tier1['should_escalate'] ) ) ) {
+			return new WP_REST_Response(
+				array(
+					'status'    => 'tier1_direct',
+					'provider'  => 'local_index',
+					'model'     => 'bm25-lite',
+					'answer'    => (string) ( $tier1['direct_answer'] ?? '' ),
+					'cards'     => (array) ( $tier1['cards'] ?? array() ),
+					'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
+					'reason'    => (string) ( $tier1['reason'] ?? 'direct_match' ),
+					'cached'    => false,
+				),
+				200
+			);
+		}
+
+		// Rate limit check applies only before invoking Tier 2 AI synthesis.
+		$ip_hash = Eosite_Haia_Security::get_hashed_client_ip( $req );
+		$rl      = Eosite_Haia_Security::check_rate_limits( $ip_hash, true );
+		if ( empty( $rl['allowed'] ) ) {
+			return new WP_REST_Response(
+				array(
+					'status'      => 'tier1_fallback',
+					'provider'    => 'local_index',
+					'model'       => 'bm25-lite',
+					'rate_limited'=> true,
+					'retry_after' => (int) ( $rl['retry_after'] ?? 60 ),
+					'reason'      => (string) ( $rl['reason'] ?? 'rate_limited' ),
+					'answer'      => (string) ( $tier1['direct_answer'] ?? '' ),
+					'cards'       => (array) ( $tier1['cards'] ?? array() ),
+					'top_score'   => (float) ( $tier1['top_score'] ?? 0.0 ),
+				),
+				200
+			);
+		}
+
+		$history   = $req->get_param( 'history' );
+		$history   = is_array( $history ) ? $history : array();
+		$probe     = Eosite_Haia_Retriever::probe_target_url_if_requested( $query );
+		$ragChunks = self::merge_rag_chunks(
+			(array) ( $tier1['playbook_chunks'] ?? array() ),
+			(array) ( $tier1['chunks'] ?? array() )
+		);
+
+		$tier2 = Eosite_Haia_Proxy::synthesize(
+			$query,
+			$ragChunks,
+			$history,
+			$probe
+		);
+
+		return new WP_REST_Response(
+			array(
+				'status'    => (string) ( $tier2['status'] ?? 'tier1_fallback' ),
+				'provider'  => (string) ( $tier2['provider'] ?? 'local_index' ),
+				'model'     => (string) ( $tier2['model'] ?? 'bm25-lite' ),
+				'answer'    => (string) ( $tier2['answer'] ?? ( $tier1['direct_answer'] ?? '' ) ),
+				'cards'     => (array) ( $tier1['cards'] ?? array() ),
+				'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
+				'reason'    => (string) ( $tier2['reason'] ?? ( $tier1['reason'] ?? '' ) ),
+				'cached'    => ! empty( $tier2['cached'] ),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Admin REST: Rebuild knowledge index immediately.
+	 */
+	public static function handle_admin_rebuild(): WP_REST_Response {
+		$start = microtime( true );
+		$index = Eosite_Haia_Indexer::build_index( true );
+		Eosite_Haia_Playbooks::get_chunks( true );
+		$pb    = Eosite_Haia_Playbooks::get_stats();
+		$ms    = round( ( microtime( true ) - $start ) * 1000, 1 );
+
+		return rest_ensure_response(
+			array(
+				'rebuilt'          => true,
+				'count'            => (int) ( $index['count'] ?? 0 ),
+				'playbook_files'   => (int) $pb['files'],
+				'playbook_chunks'  => (int) $pb['chunks'],
+				'etag'             => (string) ( $index['etag'] ?? '' ),
+				'duration_ms'      => $ms,
+			)
+		);
+	}
+
+	/**
+	 * Admin REST: Purge cached answers, index transient, and server playbook cache.
+	 */
+	public static function handle_admin_purge(): WP_REST_Response {
+		delete_transient( 'eosite_haia_index_cache' );
+		Eosite_Haia_Playbooks::purge_cache();
+		global $wpdb;
+		if ( isset( $wpdb ) && is_object( $wpdb ) && method_exists( $wpdb, 'query' ) ) {
+			$like_val = $wpdb->esc_like( '_transient_eosite_haia_ans_' ) . '%';
+			$like_exp = $wpdb->esc_like( '_transient_timeout_eosite_haia_ans_' ) . '%';
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query(
+				$wpdb->prepare(
+					"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+					$like_val,
+					$like_exp
+				)
+			);
+		}
+		do_action( 'litespeed_purge_tag', 'eosite_haia_index' );
+		return rest_ensure_response( array( 'purged' => true ) );
+	}
+
+	/**
+	 * Admin REST: Live Tier 1 / Tier 2 sandbox test with latency telemetry.
+	 */
+	public static function handle_admin_test( WP_REST_Request $req ): WP_REST_Response {
+		$start = microtime( true );
+		$query = eosite_haia_sanitize_query_text( (string) $req->get_param( 'query' ) );
+		$mode  = sanitize_key( (string) $req->get_param( 'mode' ) );
+
+		$safety = Eosite_Haia_Security::inspect_prompt_safety( $query );
+		if ( empty( $safety['safe'] ) ) {
+			return new WP_REST_Response(
+				array(
+					'status'      => 'blocked',
+					'reason'      => $safety['reason'],
+					'duration_ms' => round( ( microtime( true ) - $start ) * 1000, 1 ),
+				),
+				200
+			);
+		}
+
+		$tier1 = Eosite_Haia_Retriever::classify_and_retrieve( (string) $safety['query'], 4 );
+		if ( 'tier1' === $mode || ( 'auto' === $mode && empty( $tier1['should_escalate'] ) ) ) {
+			return rest_ensure_response(
+				array(
+					'status'      => 'tier1_direct',
+					'provider'    => 'local_index',
+					'model'       => 'bm25-lite',
+					'answer'      => $tier1['direct_answer'],
+					'cards'       => $tier1['cards'],
+					'top_score'   => $tier1['top_score'],
+					'reason'      => $tier1['reason'],
+					'duration_ms' => round( ( microtime( true ) - $start ) * 1000, 1 ),
+				)
+			);
+		}
+
+		$probe     = Eosite_Haia_Retriever::probe_target_url_if_requested( (string) $safety['query'] );
+		$ragChunks = self::merge_rag_chunks(
+			(array) ( $tier1['playbook_chunks'] ?? array() ),
+			(array) ( $tier1['chunks'] ?? array() )
+		);
+		$tier2 = Eosite_Haia_Proxy::synthesize( (string) $safety['query'], $ragChunks, array(), $probe );
+		return rest_ensure_response(
+			array(
+				'status'      => $tier2['status'],
+				'provider'    => $tier2['provider'],
+				'model'       => $tier2['model'],
+				'answer'      => $tier2['answer'],
+				'cards'       => $tier1['cards'],
+				'top_score'   => $tier1['top_score'],
+				'reason'      => $tier2['reason'] ?? $tier1['reason'],
+				'cached'      => ! empty( $tier2['cached'] ),
+				'duration_ms' => round( ( microtime( true ) - $start ) * 1000, 1 ),
+			)
+		);
+	}
+
+	/**
+	 * Merge up to 3 server-only playbook chunks with up to 2 public site chunks (max 5 total).
+	 *
+	 * @param array<int, array<string, mixed>> $playbooks Playbook chunks.
+	 * @param array<int, array<string, mixed>> $site      Site index chunks.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function merge_rag_chunks( array $playbooks, array $site ): array {
+		$merged = array();
+		foreach ( array_slice( $playbooks, 0, 3 ) as $pb ) {
+			$merged[] = $pb;
+		}
+		$site_added = 0;
+		foreach ( $site as $sc ) {
+			if ( count( $merged ) >= 5 || ( count( $playbooks ) >= 3 && $site_added >= 2 ) ) {
+				break;
+			}
+			$merged[] = $sc;
+			++$site_added;
+		}
+		return $merged;
+	}
+}

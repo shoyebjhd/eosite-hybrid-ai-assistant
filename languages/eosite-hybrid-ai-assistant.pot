@@ -1,0 +1,38 @@
+# Copyright (C) 2026 Abdullah Al Shoyeb
+# This file is distributed under the GPLv2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: EOSITE Hybrid AI Assistant 1.0.0\n"
+"Report-Msgid-Bugs-To: https://eosite.com/contact/\n"
+"POT-Creation-Date: 2026-12-14T13:00:00+00:00\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"X-Domain: eosite-hybrid-ai-assistant\n"
+
+#: includes/class-eosite-haia-core.php
+msgid "EOSITE Core"
+msgstr ""
+
+#: includes/class-eosite-haia-core.php
+msgid "Instant Docs & Tool Assistant"
+msgstr ""
+
+#: includes/class-eosite-haia-admin.php
+msgid "EOSITE Core AI"
+msgstr ""
+
+#: includes/class-eosite-haia-admin.php
+msgid "Rebuild Knowledge Index"
+msgstr ""
+
+#: includes/class-eosite-haia-admin.php
+msgid "Purge Response Cache"
+msgstr ""
+
+#: includes/class-eosite-haia-rest.php
+msgid "Unauthorized request."
+msgstr ""

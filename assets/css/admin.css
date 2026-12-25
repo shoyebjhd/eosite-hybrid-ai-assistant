@@ -1,0 +1,73 @@
+.eosite-haia-admin {
+  max-width: 1120px;
+}
+
+.eosite-haia-lead {
+  font-size: 14px;
+  color: #475569;
+  margin-bottom: 18px;
+}
+
+.eosite-haia-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.eosite-haia-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 18px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.eosite-haia-card h2 {
+  margin-top: 0;
+  font-size: 16px;
+}
+
+.eosite-haia-stats {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.eosite-haia-stats li {
+  padding: 5px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.eosite-haia-actions,
+.eosite-haia-sandbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.eosite-haia-output {
+  margin-top: 12px;
+  padding: 12px;
+  background: #0a1026;
+  color: #f8fafc;
+  border-radius: 8px;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  max-height: 260px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.eosite-haia-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 600;
+}
