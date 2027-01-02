@@ -4,7 +4,7 @@ declare(strict_types=1);
  * Plugin Name:       EOSITE Hybrid AI Assistant
  * Plugin URI:        https://eosite.com/open-source/
  * Description:       EOSITE Core — hybrid zero-cost AI assistant combining instant local JSON & MCP retrieval with free-tier Cloudflare Workers AI / Google AI Studio RAG fallback.
- * Version:           1.2.3
+ * Version:           1.2.4
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            Abdullah Al Shoyeb
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'EOSITE_HAIA_VERSION', '1.2.3' );
+define( 'EOSITE_HAIA_VERSION', '1.2.4' );
 define( 'EOSITE_HAIA_PATH', plugin_dir_path( __FILE__ ) );
 define( 'EOSITE_HAIA_URL', plugin_dir_url( __FILE__ ) );
 define( 'EOSITE_HAIA_BASENAME', plugin_basename( __FILE__ ) );

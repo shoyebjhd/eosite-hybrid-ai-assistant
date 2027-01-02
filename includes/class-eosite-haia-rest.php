@@ -201,6 +201,20 @@ class Eosite_Haia_Rest {
 		}
 
 		$query = (string) $safety['query'];
+		if ( ! $has_image && self::is_off_topic_query( $query ) ) {
+			return new WP_REST_Response(
+				array(
+					'status' => 'ok',
+					'is_ai'  => false,
+					'no_cta' => true,
+					'answer' => __( 'I can only help with WordPress, WooCommerce, website speed, technical SEO, and EOSITE Digital services or tools. Feel free to ask about your website performance, errors, or how to speed up your site.', 'eosite-hybrid-ai-assistant' ),
+					'cards'  => array(),
+					'cached' => false,
+				),
+				200
+			);
+		}
+
 		$mode  = (string) $req->get_param( 'mode' );
 		if ( ! in_array( $mode, array( 'auto', 'tier1', 'rag' ), true ) ) {
 			$mode = 'auto';
@@ -400,6 +414,18 @@ class Eosite_Haia_Rest {
 				'duration_ms' => round( ( microtime( true ) - $start ) * 1000, 1 ),
 			)
 		);
+	}
+
+	/**
+	 * Detect clearly off-topic non-web queries (poems, politics, stories, etc.) so they are
+	 * politely refused without generating off-topic content or appending sales CTAs.
+	 */
+	private static function is_off_topic_query( string $query ): bool {
+		$has_web_topic = 1 === preg_match( '/\b(wordpress|woocommerce|elementor|eosite|plugin|theme|website|site|speed|seo|cwv|ttfb|lcp|cls|inp|php|mysql|cloudflare|hosting|ssl|dns|smtp|price|pricing|sprint|retainer|quote|audit|500|502|403|404)\b/i', $query );
+		if ( $has_web_topic ) {
+			return false;
+		}
+		return 1 === preg_match( '/\b(poem|poetry|haiku|sonnet|politics|political|election|president|prime\s+minister|parliament|government|war\b|crypto|bitcoin|stock\s+market|write\s+a\s+story|novel|song\s+lyrics|sports|football|cricket|celebrity|horoscope|joke)\b/i', $query );
 	}
 
 	/**

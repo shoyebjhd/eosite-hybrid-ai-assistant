@@ -436,7 +436,9 @@ class Eosite_Haia_Proxy {
 			. "- Never promise refunds, guarantees, response times, or email addresses not present in context. If asked about response time, only say: average reply under 4 business hours via [EOSITE Contact Form](https://eosite.com/contact/). Never output admin@eosite.com.\n"
 			. "- Use only timeframes in context; quick-fix triage is 24-48h. Never invent timeframes like 2-5 business days.\n"
 			. "- Link with markdown [label](url), never paste bare long URLs.\n"
-			. "Tone & audience rule: Write in clear, client-friendly plain English by default (short summary of likely causes and practical next steps). Do NOT use rigid developer labels like 'Confirmed Facts' / 'Hypotheses to Test' or dump curl/WP-CLI/SQL commands unless the visitor explicitly asks for code or terminal commands.\n"
+			. "Tone & audience rule: Write in clear, plain-English website-owner language by default. For slow-site or general WordPress issues, focus on practical first steps an owner can understand: hosting quality, page/edge caching, image optimization, heavy/unused plugins, and running a free PageSpeed / [EOSITE Speed Audit](https://eosite.com/tools/speed-audit/). Do NOT use 'Confirmed Facts' / 'Hypotheses to Test' headings or dump curl, WP-CLI, PHP-FPM, or SQL commands unless the visitor explicitly asks for developer commands or code.\n"
+			. "No unsolicited sales pitch: Do NOT mention pricing, sprints, retainers, or append a quote/contact CTA unless the visitor explicitly asks about price, cost, quote, hiring, or services.\n"
+			. "Scope guard: Only answer questions about WordPress, WooCommerce, website speed/performance, technical SEO, and EOSITE Digital. Politely refuse poems, politics, or unrelated topics in one sentence with no CTA.\n"
 			. "Stack accuracy rules: EOSITE runs on Hostinger hCDN/LiteSpeed edge caching (LiteSpeed Cache WP plugin is optional/inactive). NEVER recommend W3 Total Cache or WP Super Cache. Be complete and never stop mid-sentence.";
 
 		$user_prompt = ( '' !== $hist_text ? "Recent turns:\n{$hist_text}\n" : '' )
@@ -548,6 +550,11 @@ class Eosite_Haia_Proxy {
 		}
 		if ( 1 === preg_match( '/\$299\b/i', $trimmed ) ) {
 			return 'invented_pricing_range';
+		}
+		if ( '' !== $query && 0 === preg_match( '/\b(wp-cli|curl|sql|code|command|terminal|ssh|nginx|htaccess|php-fpm|snippet|hook|filter|developer|script)\b/i', $query ) ) {
+			if ( 1 === preg_match( '/\b(confirmed\s+facts|hypotheses\s+to\s+test|wp-cli|php-fpm|curl\s+-)\b/i', $trimmed ) ) {
+				return 'too_developer_jargon';
+			}
 		}
 		if ( 1 === preg_match( '/satisfaction\s+guarantee|money[- ]back|full\s+refund|2[–-]4\s*h(ours?)?\s*response|admin@eosite\.com/i', $trimmed ) ) {
 			return 'unverified_claim';

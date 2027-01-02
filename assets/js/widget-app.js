@@ -899,7 +899,7 @@
           msg.appendChild(retryBtn);
         }
 
-        if (entry.role !== 'user' && QUOTE_INTENT_RX.test(String(entry.origQuery || ''))) {
+        if (entry.role !== 'user' && !entry.noCta && QUOTE_INTENT_RX.test(String(entry.origQuery || ''))) {
           const ctaCard = document.createElement('div');
           ctaCard.className = 'haia-cta-card';
           const primaryCta = document.createElement('a');
@@ -1069,7 +1069,8 @@
             cards: Array.isArray(data.cards) && data.cards.length ? data.cards : [],
             tierTag: tag,
             isAi,
-            showFollowUps: isAi,
+            noCta: Boolean(data.no_cta),
+            showFollowUps: isAi && !data.no_cta,
             followUpQuestions: Array.isArray(data.followUpQuestions) ? data.followUpQuestions : [],
             origQuery: q,
             retryQuery: data.rate_limited ? q : '',
