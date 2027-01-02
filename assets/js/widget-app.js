@@ -318,7 +318,7 @@
     }
   }
 
-  const QUOTE_INTENT_RX = /\b(price|pricing|cost|quote|hire|retainer|sprint|book|estimate|quick[- ]fix|how much)\b/i;
+  const QUOTE_INTENT_RX = /\b(price|pricing|cost|quote|hire|retainer|sprint|care\s+plan|book|estimate|how\s+much)\b/i;
 
   function buildFollowUpPrompts(text, cards, lastQuery, apiFollowUps) {
     const normLast = String(lastQuery || '').trim().toLowerCase();
@@ -899,7 +899,7 @@
           msg.appendChild(retryBtn);
         }
 
-        if (entry.role !== 'user' && (QUOTE_INTENT_RX.test(String(entry.origQuery || '')) || QUOTE_INTENT_RX.test(String(entry.text || '')))) {
+        if (entry.role !== 'user' && QUOTE_INTENT_RX.test(String(entry.origQuery || ''))) {
           const ctaCard = document.createElement('div');
           ctaCard.className = 'haia-cta-card';
           const primaryCta = document.createElement('a');
@@ -1060,16 +1060,16 @@
             throw new Error(`HTTP ${res.status}`);
           }
           const data = await res.json();
-          const isAi = data.status === 'tier2_ai';
+          const isAi = Boolean(data.is_ai || data.status === 'tier2_ai');
           const tag = isAi ? (cfg.botName || 'EO-Pilot') : 'Instant answer';
 
           appendMessage({
             role: 'assistant',
             text: data.answer || data.message || 'Here are the closest EOSITE resources:',
-            cards: Array.isArray(data.cards) && data.cards.length ? data.cards : local.cards,
+            cards: Array.isArray(data.cards) && data.cards.length ? data.cards : [],
             tierTag: tag,
             isAi,
-            showFollowUps: isAi || data.status === 'tier1_fallback',
+            showFollowUps: isAi,
             followUpQuestions: Array.isArray(data.followUpQuestions) ? data.followUpQuestions : [],
             origQuery: q,
             retryQuery: data.rate_limited ? q : '',

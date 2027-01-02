@@ -215,13 +215,12 @@ class Eosite_Haia_Rest {
 			if ( empty( $rl['allowed'] ) ) {
 				return new WP_REST_Response(
 					array(
-						'status'       => 'tier1_fallback',
+						'status'       => 'ok',
+						'is_ai'        => false,
 						'rate_limited' => true,
 						'retry_after'  => (int) ( $rl['retry_after'] ?? 60 ),
-						'reason'       => (string) ( $rl['reason'] ?? 'rate_limited' ),
 						'answer'       => (string) ( $tier1['direct_answer'] ?? 'Rate limit reached. Please wait a moment and retry.' ),
-						'cards'        => (array) ( $tier1['cards'] ?? array() ),
-						'top_score'    => (float) ( $tier1['top_score'] ?? 0.0 ),
+						'cards'        => self::filter_public_cards( $query, (array) ( $tier1['cards'] ?? array() ) ),
 					),
 					200
 				);
@@ -233,12 +232,11 @@ class Eosite_Haia_Rest {
 			$vision = Eosite_Haia_Proxy::analyze_image( $query, $raw_image, $visionChunks );
 			return new WP_REST_Response(
 				array(
-					'status'    => (string) ( $vision['status'] ?? 'tier1_fallback' ),
-					'answer'    => (string) ( $vision['answer'] ?? '' ),
-					'cards'     => (array) ( $tier1['cards'] ?? array() ),
-					'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
-					'reason'    => (string) ( $vision['reason'] ?? '' ),
-					'cached'    => false,
+					'status' => 'ok',
+					'is_ai'  => ( 'tier2_ai' === (string) ( $vision['status'] ?? '' ) ),
+					'answer' => (string) ( $vision['answer'] ?? '' ),
+					'cards'  => self::filter_public_cards( $query, (array) ( $tier1['cards'] ?? array() ) ),
+					'cached' => false,
 				),
 				200
 			);
@@ -248,12 +246,11 @@ class Eosite_Haia_Rest {
 		if ( 'tier1' === $mode || ( 'auto' === $mode && empty( $tier1['should_escalate'] ) ) ) {
 			return new WP_REST_Response(
 				array(
-					'status'    => 'tier1_direct',
-					'answer'    => (string) ( $tier1['direct_answer'] ?? '' ),
-					'cards'     => (array) ( $tier1['cards'] ?? array() ),
-					'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
-					'reason'    => (string) ( $tier1['reason'] ?? 'direct_match' ),
-					'cached'    => false,
+					'status' => 'ok',
+					'is_ai'  => false,
+					'answer' => (string) ( $tier1['direct_answer'] ?? '' ),
+					'cards'  => self::filter_public_cards( $query, (array) ( $tier1['cards'] ?? array() ) ),
+					'cached' => false,
 				),
 				200
 			);
@@ -265,13 +262,12 @@ class Eosite_Haia_Rest {
 		if ( empty( $rl['allowed'] ) ) {
 			return new WP_REST_Response(
 				array(
-					'status'      => 'tier1_fallback',
-					'rate_limited'=> true,
-					'retry_after' => (int) ( $rl['retry_after'] ?? 60 ),
-					'reason'      => (string) ( $rl['reason'] ?? 'rate_limited' ),
-					'answer'      => (string) ( $tier1['direct_answer'] ?? '' ),
-					'cards'       => (array) ( $tier1['cards'] ?? array() ),
-					'top_score'   => (float) ( $tier1['top_score'] ?? 0.0 ),
+					'status'       => 'ok',
+					'is_ai'        => false,
+					'rate_limited' => true,
+					'retry_after'  => (int) ( $rl['retry_after'] ?? 60 ),
+					'answer'       => (string) ( $tier1['direct_answer'] ?? '' ),
+					'cards'        => self::filter_public_cards( $query, (array) ( $tier1['cards'] ?? array() ) ),
 				),
 				200
 			);
@@ -294,12 +290,11 @@ class Eosite_Haia_Rest {
 
 		return new WP_REST_Response(
 			array(
-				'status'    => (string) ( $tier2['status'] ?? 'tier1_fallback' ),
-				'answer'    => (string) ( $tier2['answer'] ?? ( $tier1['direct_answer'] ?? '' ) ),
-				'cards'     => (array) ( $tier1['cards'] ?? array() ),
-				'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
-				'reason'    => (string) ( $tier2['reason'] ?? ( $tier1['reason'] ?? '' ) ),
-				'cached'    => ! empty( $tier2['cached'] ),
+				'status' => 'ok',
+				'is_ai'  => ( 'tier2_ai' === (string) ( $tier2['status'] ?? '' ) ),
+				'answer' => (string) ( $tier2['answer'] ?? ( $tier1['direct_answer'] ?? '' ) ),
+				'cards'  => self::filter_public_cards( $query, (array) ( $tier1['cards'] ?? array() ) ),
+				'cached' => ! empty( $tier2['cached'] ),
 			),
 			200
 		);
@@ -405,6 +400,55 @@ class Eosite_Haia_Rest {
 				'duration_ms' => round( ( microtime( true ) - $start ) * 1000, 1 ),
 			)
 		);
+	}
+
+	/**
+	 * Filter public resource cards: suppress low-relevance matches and return exact
+	 * Services + Contact cards on pricing/quote/hire queries.
+	 *
+	 * @param string                           $query Visitor query.
+	 * @param array<int, array<string, mixed>> $cards Raw retrieved cards.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function filter_public_cards( string $query, array $cards ): array {
+		if ( 1 === preg_match( '/\b(price|pricing|cost|quote|hire|retainer|sprint|care\s+plan|how\s+much)\b/i', $query ) ) {
+			return array(
+				array(
+					'id'      => 'eosite-services',
+					'kind'    => 'page',
+					'badge'   => 'PRICING',
+					'title'   => 'EOSITE Services & Published Pricing',
+					'url'     => 'https://eosite.com/services/',
+					'summary' => 'Quick fixes ($49–$199), speed optimization ($99–$199), fixed sprints ($149–$499), care plans ($79–$199/mo), and retainers (from $1,100/mo).',
+					'score'   => 1.0,
+				),
+				array(
+					'id'      => 'eosite-contact',
+					'kind'    => 'page',
+					'badge'   => 'QUOTE',
+					'title'   => 'Request an Exact Quote',
+					'url'     => 'https://eosite.com/contact/?scope=quick-fix',
+					'summary' => 'Share your name, email, and site URL for a scoped reply under 4 business hours.',
+					'score'   => 0.99,
+				),
+			);
+		}
+
+		$filtered = array();
+		foreach ( $cards as $card ) {
+			if ( ! is_array( $card ) || empty( $card['url'] ) ) {
+				continue;
+			}
+			$score = isset( $card['score'] ) ? (float) $card['score'] : 0.0;
+			if ( $score < 0.45 ) {
+				continue;
+			}
+			$filtered[] = $card;
+			if ( count( $filtered ) >= 2 ) {
+				break;
+			}
+		}
+		return $filtered;
 	}
 
 	/**

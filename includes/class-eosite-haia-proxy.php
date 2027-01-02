@@ -436,12 +436,7 @@ class Eosite_Haia_Proxy {
 			. "- Never promise refunds, guarantees, response times, or email addresses not present in context. If asked about response time, only say: average reply under 4 business hours via [EOSITE Contact Form](https://eosite.com/contact/). Never output admin@eosite.com.\n"
 			. "- Use only timeframes in context; quick-fix triage is 24-48h. Never invent timeframes like 2-5 business days.\n"
 			. "- Link with markdown [label](url), never paste bare long URLs.\n"
-			. "Response structure for technical/troubleshooting queries:\n"
-			. "1. **Confirmed Signals**: Cite concrete facts from <site_probe> if present, or state what requires verification.\n"
-			. "2. **Probable Root Causes**: Ranked by likelihood.\n"
-			. "3. **Exact Verification & Fix Steps**: Concrete WP-CLI, SQL, PHP, Nginx, or .htaccess commands inside fenced code blocks (keep all fences closed).\n"
-			. "4. **Staging & Backup Warning**: Remind to snapshot DB/files before destructive edits.\n"
-			. "5. **Relevant EOSITE Tool or Guide**: Cite only matching URLs from <eosite_context>.\n"
+			. "Tone & audience rule: Write in clear, client-friendly plain English by default (short summary of likely causes and practical next steps). Do NOT use rigid developer labels like 'Confirmed Facts' / 'Hypotheses to Test' or dump curl/WP-CLI/SQL commands unless the visitor explicitly asks for code or terminal commands.\n"
 			. "Stack accuracy rules: EOSITE runs on Hostinger hCDN/LiteSpeed edge caching (LiteSpeed Cache WP plugin is optional/inactive). NEVER recommend W3 Total Cache or WP Super Cache. Be complete and never stop mid-sentence.";
 
 		$user_prompt = ( '' !== $hist_text ? "Recent turns:\n{$hist_text}\n" : '' )
@@ -647,7 +642,11 @@ class Eosite_Haia_Proxy {
 			}
 		}
 
-		$parts[] = '**Next Step:** Always snapshot your database/files before applying production changes. Run live diagnostics at [EOSITE Speed & Header Audit](https://eosite.com/tools/speed-audit/) or request 24–48h triage via [EOSITE Quick Fixes](/quick-fixes/).';
+		if ( 1 === preg_match( '/\b(price|pricing|cost|quote|hire|retainer|sprint|care\s+plan|how\s+much)\b/i', $query ) ) {
+			$parts[] = '**Next Step:** Share your name, email, and site URL via the [EOSITE Contact Form](https://eosite.com/contact/?scope=quick-fix) for an exact quote.';
+		} else {
+			$parts[] = '**Next Step:** Always back up your site before making changes, or run a free check with the [EOSITE Speed & Header Audit](https://eosite.com/tools/speed-audit/).';
+		}
 
 		$answer = eosite_haia_sanitize_llm_markdown( implode( "\n\n", $parts ) );
 
