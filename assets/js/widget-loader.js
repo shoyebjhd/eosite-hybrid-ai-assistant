@@ -44,6 +44,20 @@
       (modal && !modal.hasAttribute('hidden'))
     );
     host.style.display = hide ? 'none' : '';
+
+    // A7: measure visible cookie consent banner height without hiding it.
+    const banner = document.getElementById('eosite-consent-banner') || document.querySelector('.eosite-consent-banner, [class*="cookie-banner"], [id*="cookie-banner"]');
+    let bannerOffset = 0;
+    if (banner && !banner.hasAttribute('hidden')) {
+      const cs = getComputedStyle(banner);
+      if (cs.display !== 'none' && cs.visibility !== 'hidden') {
+        const rect = banner.getBoundingClientRect();
+        if (rect.height > 10 && rect.bottom > window.innerHeight - 360) {
+          bannerOffset = Math.ceil(window.innerHeight - rect.top + 12);
+        }
+      }
+    }
+    host.style.setProperty('--cookie-banner-h', `${Math.max(0, bannerOffset)}px`);
   };
 
   const style = document.createElement('style');
@@ -65,7 +79,7 @@
       --haia-shadow: 0 10px 26px rgba(2, 6, 23, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12);
       position: fixed;
       ${pos}: calc(1.5rem + env(safe-area-inset-right, 0px));
-      bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+      bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px) + var(--cookie-banner-h, 0px));
       z-index: 9995;
       font-family: var(--haia-font);
       color: var(--haia-text);
@@ -125,10 +139,10 @@
       :host {
         left: auto !important;
         right: calc(0.7rem + env(safe-area-inset-right, 0px)) !important;
-        bottom: calc(0.95rem + env(safe-area-inset-bottom, 0px)) !important;
+        bottom: calc(0.95rem + env(safe-area-inset-bottom, 0px) + var(--cookie-banner-h, 0px)) !important;
       }
       :host(.haia-above-bar) {
-        bottom: calc(4.05rem + env(safe-area-inset-bottom, 0px)) !important;
+        bottom: calc(4.05rem + env(safe-area-inset-bottom, 0px) + var(--cookie-banner-h, 0px)) !important;
       }
       .haia-launcher {
         height: 32px; min-height: 32px; padding: 0 0.62rem 0 0.5rem;
@@ -210,6 +224,14 @@
       attributes: true, attributeFilter: ['class', 'hidden']
     });
   }
+  const consentBanner = document.getElementById('eosite-consent-banner');
+  if (consentBanner) {
+    new MutationObserver(syncHostState).observe(consentBanner, {
+      attributes: true, attributeFilter: ['class', 'hidden', 'style']
+    });
+  }
+  setTimeout(syncHostState, 600);
+  setTimeout(syncHostState, 1800);
   window.addEventListener('resize', syncHostState, { passive: true });
   window.addEventListener('scroll', syncHostState, { passive: true });
   if (sessionStorage.getItem('eosite_haia_open') === '1') {

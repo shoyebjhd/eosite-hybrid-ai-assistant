@@ -216,8 +216,6 @@ class Eosite_Haia_Rest {
 				return new WP_REST_Response(
 					array(
 						'status'       => 'tier1_fallback',
-						'provider'     => 'local_index',
-						'model'        => 'bm25-lite',
 						'rate_limited' => true,
 						'retry_after'  => (int) ( $rl['retry_after'] ?? 60 ),
 						'reason'       => (string) ( $rl['reason'] ?? 'rate_limited' ),
@@ -236,8 +234,6 @@ class Eosite_Haia_Rest {
 			return new WP_REST_Response(
 				array(
 					'status'    => (string) ( $vision['status'] ?? 'tier1_fallback' ),
-					'provider'  => (string) ( $vision['provider'] ?? 'local_index' ),
-					'model'     => (string) ( $vision['model'] ?? 'none' ),
 					'answer'    => (string) ( $vision['answer'] ?? '' ),
 					'cards'     => (array) ( $tier1['cards'] ?? array() ),
 					'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
@@ -253,8 +249,6 @@ class Eosite_Haia_Rest {
 			return new WP_REST_Response(
 				array(
 					'status'    => 'tier1_direct',
-					'provider'  => 'local_index',
-					'model'     => 'bm25-lite',
 					'answer'    => (string) ( $tier1['direct_answer'] ?? '' ),
 					'cards'     => (array) ( $tier1['cards'] ?? array() ),
 					'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),
@@ -272,8 +266,6 @@ class Eosite_Haia_Rest {
 			return new WP_REST_Response(
 				array(
 					'status'      => 'tier1_fallback',
-					'provider'    => 'local_index',
-					'model'       => 'bm25-lite',
 					'rate_limited'=> true,
 					'retry_after' => (int) ( $rl['retry_after'] ?? 60 ),
 					'reason'      => (string) ( $rl['reason'] ?? 'rate_limited' ),
@@ -303,8 +295,6 @@ class Eosite_Haia_Rest {
 		return new WP_REST_Response(
 			array(
 				'status'    => (string) ( $tier2['status'] ?? 'tier1_fallback' ),
-				'provider'  => (string) ( $tier2['provider'] ?? 'local_index' ),
-				'model'     => (string) ( $tier2['model'] ?? 'bm25-lite' ),
 				'answer'    => (string) ( $tier2['answer'] ?? ( $tier1['direct_answer'] ?? '' ) ),
 				'cards'     => (array) ( $tier1['cards'] ?? array() ),
 				'top_score' => (float) ( $tier1['top_score'] ?? 0.0 ),

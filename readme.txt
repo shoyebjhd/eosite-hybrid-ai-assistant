@@ -4,7 +4,7 @@ Tags: ai chatbot, rag search, cloudflare workers ai, mcp, knowledge base
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.1.0
+Stable tag: 1.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,10 @@ Zero-bloat hybrid AI assistant ("EOSITE Core") combining instant local JSON & MC
 3. Optionally configure your Cloudflare Worker URL and HMAC proxy secret (or define `EOSITE_HAIA_WORKER_URL` and `EOSITE_HAIA_PROXY_SECRET` in `wp-config.php`).
 
 == Changelog ==
+
+= 1.2.1 =
+* Added published EOSITE pricing ranges to playbook 10 and Gemini/Worker prompts with deterministic pricing, unverified-claim, and timeframe defect guards (A1, A3, A6).
+* Added lead-capture CTA card for pricing/quote/hire queries, clickable bare-URL linkification, context-aware follow-up chips, visitor-friendly labels (stripping internal provider/model/tier jargon), and cookie-banner height offset (A2, A4, A5, A6, A7).
 
 = 1.1.0 =
 * Expanded server-only troubleshooting vault to 20 WordPress, WooCommerce, Hostinger hCDN/LiteSpeed, DNS, SMTP, REST/CORS, and WCAG 2.2 runbooks.

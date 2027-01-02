@@ -158,8 +158,18 @@
     }
   }
 
+  function formatShortUrlLabel(rawUrl, siteOrigin) {
+    try {
+      const parsed = new URL(rawUrl, siteOrigin || window.location.origin);
+      const label = (parsed.hostname.replace(/^www\./, '') + parsed.pathname).replace(/\/$/, '');
+      return label.length > 48 ? label.slice(0, 45) + '...' : label;
+    } catch {
+      return rawUrl.length > 48 ? rawUrl.slice(0, 45) + '...' : rawUrl;
+    }
+  }
+
   function appendSafeFormattedLine(parent, lineText, siteOrigin) {
-    const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+    const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s<>()]+|\beosite\.com\/[^\s<>()]+)/g;
     let lastIdx = 0;
     let match;
     while ((match = tokenRegex.exec(lineText)) !== null) {
@@ -184,6 +194,22 @@
           a.target = '_self';
           a.rel = 'noopener';
           parent.appendChild(a);
+        } else {
+          parent.appendChild(document.createTextNode(tok));
+        }
+      } else {
+        const trailingMatch = tok.match(/([.,;:!?]+)$/);
+        const trailing = trailingMatch ? trailingMatch[1] : '';
+        const rawUrl = trailing ? tok.slice(0, -trailing.length) : tok;
+        const href = rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`;
+        if (isSafeSameOriginOrHttpsUrl(href, siteOrigin)) {
+          const a = document.createElement('a');
+          a.href = href;
+          a.textContent = formatShortUrlLabel(href, siteOrigin);
+          a.target = '_self';
+          a.rel = 'noopener';
+          parent.appendChild(a);
+          if (trailing) parent.appendChild(document.createTextNode(trailing));
         } else {
           parent.appendChild(document.createTextNode(tok));
         }
@@ -292,27 +318,59 @@
     }
   }
 
-  function buildFollowUpPrompts(text) {
-    const lower = String(text || '').toLowerCase();
-    const chips = [];
-    if (lower.includes('500') || lower.includes('fatal') || lower.includes('php')) {
-      chips.push('How do I isolate a crashing plugin with WP-CLI?');
-    } else if (lower.includes('woocommerce') || lower.includes('checkout') || lower.includes('hpos')) {
-      chips.push('How do I fix wc-ajax cart fragments & HPOS?');
-    } else if (lower.includes('autoload') || lower.includes('wp_options')) {
-      chips.push('How do I safely clean expired transients in wp_options?');
-    } else if (lower.includes('smtp') || lower.includes('wp_mail')) {
-      chips.push('What SPF, DKIM & DMARC records fix WordPress email?');
-    } else if (lower.includes('ssl') || lower.includes('redirect') || lower.includes('cache')) {
-      chips.push('How do I fix ERR_TOO_MANY_REDIRECTS on Cloudflare?');
+  const QUOTE_INTENT_RX = /\b(price|pricing|cost|quote|hire|retainer|sprint|book|estimate|quick[- ]fix|how much)\b/i;
+
+  function buildFollowUpPrompts(text, cards, lastQuery, apiFollowUps) {
+    const normLast = String(lastQuery || '').trim().toLowerCase();
+    const out = [];
+    const pushUnique = (q) => {
+      const clean = String(q || '').trim();
+      if (!clean) return;
+      const lower = clean.toLowerCase();
+      if (lower === normLast) return;
+      if (!out.some((x) => x.toLowerCase() === lower)) out.push(clean);
+    };
+
+    if (Array.isArray(apiFollowUps) && apiFollowUps.length) {
+      for (const q of apiFollowUps) pushUnique(q);
+      if (out.length >= 2) return out.slice(0, 2);
     }
-    if (!lower.includes('speed-audit') && chips.length < 2) {
-      chips.push('How do I check origin TTFB, redirects & noindex?');
+
+    const combined = `${String(lastQuery || '')} ${String(text || '')}`.toLowerCase();
+    if (QUOTE_INTENT_RX.test(combined)) {
+      pushUnique('What does a sprint include?');
+      pushUnique('Get an exact quote');
+      pushUnique('How fast is a 24–48h quick fix?');
+      return out.slice(0, 2);
     }
-    if (chips.length < 2) {
-      chips.push('View quick-fix triage & sprint pricing');
+
+    // Derive from returned cards if available.
+    if (Array.isArray(cards)) {
+      for (const c of cards.slice(0, 2)) {
+        if (c && c.title && c.title.length <= 44) {
+          pushUnique(`Tell me more about ${c.title}`);
+        }
+      }
     }
-    return chips.slice(0, 2);
+
+    // Topic-rotated fallback pool.
+    const pool = [];
+    if (combined.includes('500') || combined.includes('fatal') || combined.includes('php')) {
+      pool.push('How do I isolate a crashing plugin with WP-CLI?', 'How do I check PHP fatal logs safely?');
+    } else if (combined.includes('woocommerce') || combined.includes('checkout') || combined.includes('hpos')) {
+      pool.push('How do I fix wc-ajax cart fragments & HPOS?', 'How do I exclude WooCommerce checkout from cache?');
+    } else if (combined.includes('autoload') || combined.includes('wp_options')) {
+      pool.push('How do I safely clean expired transients in wp_options?', 'What autoload size slows down TTFB?');
+    } else if (combined.includes('smtp') || combined.includes('wp_mail')) {
+      pool.push('What SPF, DKIM & DMARC records fix WordPress email?', 'How do I test wp_mail delivery?');
+    } else if (combined.includes('ssl') || combined.includes('redirect') || combined.includes('cache')) {
+      pool.push('How do I fix ERR_TOO_MANY_REDIRECTS on Cloudflare?', 'How do I verify LiteSpeed edge cache headers?');
+    } else {
+      pool.push('How do I check origin TTFB, redirects & noindex?', 'View quick-fix triage & sprint pricing');
+    }
+
+    for (const item of pool) pushUnique(item);
+    return out.slice(0, 2);
   }
 
   window.EositeHaiaApp = {
@@ -328,9 +386,9 @@
       const panelStyle = document.createElement('style');
       panelStyle.textContent = `
         .haia-panel {
-          position: fixed; ${pos}: 1.5rem; bottom: 4.75rem;
+          position: fixed; ${pos}: 1.5rem; bottom: calc(4.75rem + var(--cookie-banner-h, 0px));
           width: min(460px, calc(100vw - 2rem));
-          max-height: min(650px, calc(100vh - 6.5rem));
+          max-height: min(650px, calc(100vh - 6.5rem - var(--cookie-banner-h, 0px)));
           display: none; flex-direction: column;
           pointer-events: auto;
           border-radius: var(--radius-lg, 18px);
@@ -345,12 +403,12 @@
           .haia-panel {
             left: auto !important;
             right: calc(0.7rem + env(safe-area-inset-right, 0px)) !important;
-            bottom: calc(3.55rem + env(safe-area-inset-bottom, 0px)) !important;
-            max-height: calc(100vh - 5rem);
+            bottom: calc(3.55rem + env(safe-area-inset-bottom, 0px) + var(--cookie-banner-h, 0px)) !important;
+            max-height: calc(100vh - 5rem - var(--cookie-banner-h, 0px));
           }
           :host(.haia-above-bar) .haia-panel {
-            bottom: calc(6.65rem + env(safe-area-inset-bottom, 0px)) !important;
-            max-height: calc(100vh - 7.8rem);
+            bottom: calc(6.65rem + env(safe-area-inset-bottom, 0px) + var(--cookie-banner-h, 0px)) !important;
+            max-height: calc(100vh - 7.8rem - var(--cookie-banner-h, 0px));
           }
         }
         .haia-panel.open { display: flex; }
@@ -468,6 +526,27 @@
         .haia-followups {
           display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.15rem;
         }
+        .haia-cta-card {
+          display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem;
+          padding: 0.6rem 0.72rem; border-radius: var(--radius-md, 12px);
+          border: 1px solid var(--haia-focus);
+          background: linear-gradient(135deg, rgba(129, 140, 248, 0.14), rgba(192, 132, 252, 0.12));
+          width: 100%; box-sizing: border-box;
+        }
+        .haia-cta-primary {
+          display: inline-flex; align-items: center; justify-content: center;
+          padding: 0.42rem 0.75rem; border-radius: 999px;
+          background: var(--haia-grad); color: #050816; text-decoration: none;
+          font: 700 0.76rem/1.2 var(--haia-font);
+        }
+        .haia-cta-secondary {
+          display: inline-flex; align-items: center; justify-content: center;
+          padding: 0.4rem 0.7rem; border-radius: 999px;
+          border: 1px solid var(--haia-border); background: var(--haia-card-el);
+          color: var(--haia-text); text-decoration: none;
+          font: 600 0.74rem/1.2 var(--haia-font);
+        }
+        .haia-cta-secondary:hover { border-color: var(--haia-focus); }
         .haia-followup-chip {
           text-align: left; padding: 0.32rem 0.58rem; border-radius: 999px;
           border: 1px solid var(--haia-border); background: var(--haia-card);
@@ -820,8 +899,25 @@
           msg.appendChild(retryBtn);
         }
 
-        if (entry.role !== 'user' && !skipSave && !entry.retryQuery && (entry.isAi || (entry.tierTag && String(entry.tierTag).includes('Playbook')))) {
-          const followUps = buildFollowUpPrompts(entry.text);
+        if (entry.role !== 'user' && (QUOTE_INTENT_RX.test(String(entry.origQuery || '')) || QUOTE_INTENT_RX.test(String(entry.text || '')))) {
+          const ctaCard = document.createElement('div');
+          ctaCard.className = 'haia-cta-card';
+          const primaryCta = document.createElement('a');
+          primaryCta.className = 'haia-cta-primary';
+          primaryCta.href = 'https://eosite.com/contact/?scope=quick-fix';
+          primaryCta.textContent = 'Get an exact quote →';
+          primaryCta.rel = 'noopener';
+          const secondaryCta = document.createElement('a');
+          secondaryCta.className = 'haia-cta-secondary';
+          secondaryCta.href = 'https://eosite.com/services/';
+          secondaryCta.textContent = 'See pricing';
+          secondaryCta.rel = 'noopener';
+          ctaCard.append(primaryCta, secondaryCta);
+          msg.appendChild(ctaCard);
+        }
+
+        if (entry.role !== 'user' && !skipSave && !entry.retryQuery && (entry.isAi || entry.showFollowUps)) {
+          const followUps = buildFollowUpPrompts(entry.text, entry.cards, entry.origQuery, entry.followUpQuestions);
           if (followUps.length) {
             const fuWrap = document.createElement('div');
             fuWrap.className = 'haia-followups';
@@ -931,7 +1027,7 @@
               role: 'assistant',
               text: `**${top.title}** — ${top.summary}`,
               cards: local.cards,
-              tierTag: '0ms Local Index • $0 Cost',
+              tierTag: 'Instant answer',
               isAi: false,
               canEscalate: true,
               origQuery: q
@@ -965,12 +1061,7 @@
           }
           const data = await res.json();
           const isAi = data.status === 'tier2_ai';
-          const isPlaybook = data.provider === 'eosite_playbook_probe';
-          const tag = isAi
-            ? `Tier 2 RAG • ${data.provider || 'AI'}${data.cached ? ' (Cached)' : ''}`
-            : isPlaybook
-              ? 'Playbook + Probe Synthesis'
-              : 'Tier 1 Instant Index';
+          const tag = isAi ? (cfg.botName || 'EO-Pilot') : 'Instant answer';
 
           appendMessage({
             role: 'assistant',
@@ -978,6 +1069,9 @@
             cards: Array.isArray(data.cards) && data.cards.length ? data.cards : local.cards,
             tierTag: tag,
             isAi,
+            showFollowUps: isAi || data.status === 'tier1_fallback',
+            followUpQuestions: Array.isArray(data.followUpQuestions) ? data.followUpQuestions : [],
+            origQuery: q,
             retryQuery: data.rate_limited ? q : '',
             retryMode: forcedMode || 'rag'
           }, false);
