@@ -366,7 +366,7 @@
     } else if (combined.includes('ssl') || combined.includes('redirect') || combined.includes('cache')) {
       pool.push('How do I fix ERR_TOO_MANY_REDIRECTS on Cloudflare?', 'How do I verify LiteSpeed edge cache headers?');
     } else {
-      pool.push('How do I check origin TTFB, redirects & noindex?', 'View quick-fix triage & sprint pricing');
+      pool.push('How do I check origin TTFB, redirects & noindex?', 'How do I improve Core Web Vitals (LCP, CLS, INP)?');
     }
 
     for (const item of pool) pushUnique(item);
