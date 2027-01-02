@@ -4,7 +4,7 @@ Tags: ai chatbot, rag search, cloudflare workers ai, mcp, knowledge base
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,9 @@ Zero-bloat hybrid AI assistant ("EOSITE Core") combining instant local JSON & MC
 3. Optionally configure your Cloudflare Worker URL and HMAC proxy secret (or define `EOSITE_HAIA_WORKER_URL` and `EOSITE_HAIA_PROXY_SECRET` in `wp-config.php`).
 
 == Changelog ==
+
+= 1.2.2 =
+* Hardened EOSITE pricing consistency across playbook 10, Gemini fallback prompt, Worker prompt, and `detect_answer_defect()` so sprints are strictly `$149–$499` and any invented dollar range (such as `$299–$499`) is rejected and regenerated.
 
 = 1.2.1 =
 * Added published EOSITE pricing ranges to playbook 10 and Gemini/Worker prompts with deterministic pricing, unverified-claim, and timeframe defect guards (A1, A3, A6).
